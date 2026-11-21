@@ -3,13 +3,19 @@
 A Happ subscription whose body is a JSON array hands each element to its Xray core as is,
 so the profile can use what share links cannot: an observatory and balancers. The servers of
 a subscription group become one config that prefers them in the group's order — the first
-while its health checks pass, else the second, and so on, the last taking whatever is left —
-plus one config per server for picking it by hand.
+while its health checks pass, else the second, and so on — plus one config per server for
+picking it by hand.
 
 Strict order is a chain of one-member ``leastPing`` balancers: each picks its server while
 the observatory reports it alive and otherwise falls back (``fallbackTag``) to a loopback
 outbound whose traffic re-enters routing at the next balancer. (``leastLoad`` would sort by
 RTT deviation, not by order, and a ``fallbackTag`` cannot name a balancer directly.)
+
+The last balancer falls back to the *first* server, not to the last one: until the first probe
+round finishes (connect time, when the client runs its own connectivity check) nothing is
+alive yet, and on a network where the probes themselves fail nothing ever is — both cases
+then use the first server instead of pinning everything to the last, usually least reliable,
+one.
 """
 
 import base64
@@ -143,7 +149,7 @@ def build_config(
 
     The skeleton routes to the proxies with rules whose balancerTag/outboundTag is "PROXY"
     and lists "PROXY_OUTBOUNDS" among its outbounds. Several proxies get the failover chain
-    (balancers, loopbacks, a burstObservatory over all but the last; the skeleton's own
+    (balancers, loopbacks, a burstObservatory over all of them; the skeleton's own
     burstObservatory, if any, supplies the probe settings); a single one is routed to directly.
     """
     tags = [ob["tag"] for _, ob in proxies]
@@ -151,8 +157,8 @@ def build_config(
     balancers: list[dict[str, Any]] = []
     rules: list[dict[str, Any]] = []
     if len(proxies) > 1:
-        for i, tag in enumerate(tags[:-1]):
-            if i + 1 < len(tags) - 1:
+        for i, tag in enumerate(tags):
+            if i + 1 < len(tags):
                 fallback = f"{LOOPBACK_PREFIX}{i + 1}"
                 outbounds.append(
                     {
@@ -168,7 +174,8 @@ def build_config(
                     }
                 )
             else:
-                fallback = tags[-1]
+                # nothing alive (first probe round pending, or probes failing): first server
+                fallback = tags[0]
             balancers.append(
                 {
                     "tag": f"{BALANCER_PREFIX}{i}",
@@ -189,7 +196,7 @@ def build_config(
     if balancers:
         routing["balancers"] = balancers + routing.get("balancers", [])
         observatory = config.setdefault("burstObservatory", {})
-        observatory["subjectSelector"] = tags[:-1]
+        observatory["subjectSelector"] = tags
         observatory.setdefault("pingConfig", {})
     else:
         config.pop("burstObservatory", None)

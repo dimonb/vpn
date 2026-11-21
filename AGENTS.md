@@ -603,8 +603,11 @@ get automatic failover in Happ (share-link subscriptions never switch servers by
   values as `base64:…`); the rest is the config skeleton.
 - The `sub=` group's servers replace `"PROXY_OUTBOUNDS"`; rules with `balancerTag`/`outboundTag`
   `"PROXY"` route to them. First config = all servers in **group order**: a chain of one-member
-  `leastPing` balancers, each falling back (`fallbackTag` → `loopback` outbound) to the next, the
-  last server unconditional; `burstObservatory` probes all but the last. Then one config per server.
+  `leastPing` balancers, each falling back (`fallbackTag` → `loopback` outbound) to the next; the
+  last one falls back to the **first** server, and `burstObservatory` probes them all. So while
+  no probe has passed yet (connect time — Happ's own connectivity check) or where the probes
+  fail on the client's network, traffic uses the first server rather than the last (typically
+  the CDN entry). Then one config per server.
 - Group order is the priority — keep the group a JSON object in the intended order. Only VLESS
   entries (REALITY, XHTTP) have Xray outbounds; others are skipped with a warning.
 - List-based routing: a rule may carry `"ruleSet": [<list url>, …]` (`src/xray_rules.py`). The

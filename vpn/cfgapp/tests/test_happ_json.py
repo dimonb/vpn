@@ -120,7 +120,15 @@ def test_failover_chain_in_group_order():
 
     auto = subs[0]
     tags = [o["tag"] for o in auto["outbounds"]]
-    assert tags == ["proxy-1", "proxy-2", "proxy-3", "to-failover-1", "direct", "block"]
+    assert tags == [
+        "proxy-1",
+        "proxy-2",
+        "proxy-3",
+        "to-failover-1",
+        "to-failover-2",
+        "direct",
+        "block",
+    ]
     assert auto["outbounds"][3] == {
         "tag": "to-failover-1",
         "protocol": "loopback",
@@ -137,27 +145,36 @@ def test_failover_chain_in_group_order():
             "tag": "failover-1",
             "selector": ["proxy-2"],
             "strategy": {"type": "leastPing"},
-            "fallbackTag": "proxy-3",
+            "fallbackTag": "to-failover-2",
+        },
+        # nothing alive (probes pending or failing) -> back to the first server
+        {
+            "tag": "failover-2",
+            "selector": ["proxy-3"],
+            "strategy": {"type": "leastPing"},
+            "fallbackTag": "proxy-1",
         },
     ]
     # loopback traffic re-enters routing first; the template's own rules keep their order
     assert _rules(auto) == [
         {"inboundTag": ["failover-1-in"], "balancerTag": "failover-1"},
+        {"inboundTag": ["failover-2-in"], "balancerTag": "failover-2"},
         {"ip": ["10.0.0.0/8"], "outboundTag": "direct"},
         {"network": "tcp,udp", "balancerTag": "failover-0"},
     ]
-    # the last server is the unconditional fallback, so only the others are probed
+    # every server is probed: the last one is taken only while it is seen alive
     assert auto["burstObservatory"] == {
         "pingConfig": {"interval": "15s", "sampling": 2},
-        "subjectSelector": ["proxy-1", "proxy-2"],
+        "subjectSelector": ["proxy-1", "proxy-2", "proxy-3"],
     }
 
 
-def test_two_servers_need_no_loopback():
+def test_two_servers_fall_back_to_the_first_when_nothing_is_alive():
     auto = build_subscription(SKELETON, [REALITY, XHTTP_CDN], "Auto")[0]
-    assert [o["protocol"] for o in auto["outbounds"]][:3] == [
+    assert [o["protocol"] for o in auto["outbounds"]][:4] == [
         "vless",
         "vless",
+        "loopback",
         "freedom",
     ]
     assert auto["routing"]["balancers"] == [
@@ -165,9 +182,16 @@ def test_two_servers_need_no_loopback():
             "tag": "failover-0",
             "selector": ["proxy-1"],
             "strategy": {"type": "leastPing"},
-            "fallbackTag": "proxy-2",
-        }
+            "fallbackTag": "to-failover-1",
+        },
+        {
+            "tag": "failover-1",
+            "selector": ["proxy-2"],
+            "strategy": {"type": "leastPing"},
+            "fallbackTag": "proxy-1",
+        },
     ]
+    assert auto["burstObservatory"]["subjectSelector"] == ["proxy-1", "proxy-2"]
 
 
 def test_single_server_configs_route_directly():
