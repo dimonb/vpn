@@ -61,6 +61,8 @@ pytest tests/ -v
 pytest tests/test_compactor.py -v
 ```
 
+**Lint:** `poetry` isn't installed locally — run `uvx ruff@0.12.11 check src/ tests/` and `uvx ruff@0.12.11 format --check src/ tests/` from `vpn/cfgapp`.
+
 ### 3. NetworkCompactor Usage
 
 The `NetworkCompactor` class in `vpn/cfgapp/src/utils.py` is the **production version**.
